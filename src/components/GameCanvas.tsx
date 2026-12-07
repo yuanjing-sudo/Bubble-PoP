@@ -1,0 +1,686 @@
+import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { Bubble, BubbleColor, SpecialBubbleType, Particle, FloatingText, Shockwave, GameMode, PlayerStats } from '../types';
+import { audioManager } from '../utils/audio';
+import { HUD } from './HUD';
+import { GameOverModal } from './GameOverModal';
+import { PauseModal } from './PauseModal';
+import { CHALLENGE_LEVELS } from '../utils/levelsData';
+import { drawAdvancedBubble, COLOR_MAP, GlitterParticle } from '../utils/bubbleRenderer';
+
+interface GameCanvasProps {
+  gameMode: GameMode;
+  challengeLevelId?: number;
+  stats: PlayerStats;
+  onUpdateStats: (newStats: PlayerStats) => void;
+  onReturnMenu: () => void;
+}
+
+const BUBBLE_COLORS: BubbleColor[] = ['red', 'blue', 'green', 'yellow', 'purple', 'orange', 'pink', 'cyan'];
+
+export const GameCanvas: React.FC<GameCanvasProps> = ({
+  gameMode,
+  challengeLevelId = 1,
+  stats,
+  onUpdateStats,
+  onReturnMenu
+}) => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  // Game state
+  const [score, setScore] = useState(0);
+  const [wave, setWave] = useState(1);
+  const [combo, setCombo] = useState(1);
+  const [coins, setCoins] = useState(0);
+  const [timeLeft, setTimeLeft] = useState(gameMode === 'time_attack' ? 60 : gameMode === 'challenge' ? (CHALLENGE_LEVELS.find(l => l.id === challengeLevelId)?.timeLimit || 60) : 0);
+  const [paused, setPaused] = useState(false);
+  const [gameOver, setGameOver] = useState(false);
+  const [challengeSuccess, setChallengeSuccess] = useState(false);
+  const [isNewBest, setIsNewBest] = useState(false);
+  const [bubblesPoppedCount, setBubblesPoppedCount] = useState(0);
+  const [bestComboCount, setBestComboCount] = useState(1);
+  const [slowMotionActive, setSlowMotionActive] = useState(false);
+  const [challengeCurrentVal, setChallengeCurrentVal] = useState(0);
+
+  // References for mutable loop data
+  const bubblesRef = useRef<Bubble[]>([]);
+  const particlesRef = useRef<Particle[]>([]);
+  const floatingTextsRef = useRef<FloatingText[]>([]);
+  const shockwavesRef = useRef<Shockwave[]>([]);
+  const glitterDustRef = useRef<Map<string, GlitterParticle[]>>(new Map());
+  const screenShakeRef = useRef<{ intensity: number; duration: number }>({ intensity: 0, duration: 0 });
+  const slowMotionTimerRef = useRef<number>(0);
+  const spawnTimerRef = useRef<number>(0);
+
+  const challengeObj = gameMode === 'challenge' ? CHALLENGE_LEVELS.find(l => l.id === challengeLevelId) : null;
+
+  // Initialize game timer
+  useEffect(() => {
+    if (gameMode === 'time_attack' || gameMode === 'challenge') {
+      const timer = setInterval(() => {
+        if (!paused && !gameOver) {
+          setTimeLeft(prev => {
+            if (prev <= 1) {
+              clearInterval(timer);
+              handleTriggerGameOver(false);
+              return 0;
+            }
+            return prev - 1;
+          });
+        }
+      }, 1000);
+      return () => clearInterval(timer);
+    }
+  }, [gameMode, paused, gameOver]);
+
+  const handleTriggerGameOver = useCallback((success = false) => {
+    setGameOver(true);
+    audioManager.stopMusic();
+    if (gameMode === 'challenge' && success) {
+      audioManager.playWaveComplete();
+      setChallengeSuccess(true);
+    } else {
+      audioManager.playGameOver();
+    }
+
+    const earnedCoins = Math.floor(score / 20) + (challengeSuccess ? 50 : 10);
+    setCoins(earnedCoins);
+
+    const isNew = score > stats.highestScore;
+    setIsNewBest(isNew);
+
+    const updatedStats = {
+      ...stats,
+      coins: stats.coins + earnedCoins,
+      totalBubblesPopped: stats.totalBubblesPopped + bubblesPoppedCount,
+      highestScore: Math.max(stats.highestScore, score),
+      bestCombo: Math.max(stats.bestCombo, bestComboCount),
+    };
+
+    if (gameMode === 'challenge' && success) {
+      const currentProg = updatedStats.challengeProgress[challengeLevelId] || { completed: false, stars: 0, bestScore: 0 };
+      const starsEarned = score >= 3000 ? 3 : score >= 1500 ? 2 : 1;
+      updatedStats.challengeProgress[challengeLevelId] = {
+        completed: true,
+        stars: Math.max(currentProg.stars, starsEarned),
+        bestScore: Math.max(currentProg.bestScore, score)
+      };
+    }
+
+    onUpdateStats(updatedStats);
+  }, [score, stats, bubblesPoppedCount, bestComboCount, gameMode, challengeLevelId, challengeSuccess]);
+
+  // Check challenge objective
+  useEffect(() => {
+    if (gameMode === 'challenge' && challengeObj) {
+      let current = challengeCurrentVal;
+      if (challengeObj.objectiveType === 'pop_count') current = bubblesPoppedCount;
+      if (challengeObj.objectiveType === 'score_target') current = score;
+      if (challengeObj.objectiveType === 'chains_count') current = challengeCurrentVal;
+      if (challengeObj.objectiveType === 'special_count') current = challengeCurrentVal;
+
+      if (current >= challengeObj.targetValue) {
+        handleTriggerGameOver(true);
+      }
+    }
+  }, [score, bubblesPoppedCount, challengeCurrentVal, gameMode, challengeObj]);
+
+  // Spawn bubbles function with sparkling & glitter types
+  const spawnBubble = (canvas: HTMLCanvasElement, forcedSpecial?: SpecialBubbleType) => {
+    const radius = 26 + Math.random() * 20;
+    const x = radius + Math.random() * (canvas.width - radius * 2);
+    const y = canvas.height + radius + Math.random() * 50;
+    const vx = (Math.random() - 0.5) * 1.5;
+    const vy = -(1.2 + Math.random() * 1.8);
+    const color = BUBBLE_COLORS[Math.floor(Math.random() * BUBBLE_COLORS.length)];
+
+    let special: SpecialBubbleType = 'normal';
+    if (forcedSpecial) {
+      special = forcedSpecial;
+    } else {
+      const rand = Math.random();
+      if (wave >= 2 && rand < 0.12) special = 'sparkling';
+      else if (wave >= 2 && rand < 0.22) special = 'glitter';
+      else if (wave >= 3 && rand < 0.30) special = 'bomb';
+      else if (wave >= 4 && rand < 0.38) special = 'rainbow';
+      else if (wave >= 5 && rand < 0.45) special = 'lightning';
+      else if (rand < 0.52) special = 'multiplier';
+      else if (rand < 0.58) special = 'giant';
+      else if (rand < 0.64) special = 'frozen';
+    }
+
+    const hp = special === 'giant' ? 3 : special === 'frozen' ? 2 : 1;
+    const id = Math.random().toString();
+
+    // Initialize glitter particles inside bubble if glitter type
+    if (special === 'glitter') {
+      const dust: GlitterParticle[] = [];
+      for (let i = 0; i < 12; i++) {
+        dust.push({
+          x: (Math.random() - 0.5) * radius * 1.2,
+          y: (Math.random() - 0.5) * radius * 1.2,
+          vx: (Math.random() - 0.5) * 0.8,
+          vy: (Math.random() - 0.5) * 0.8,
+          size: 1.5 + Math.random() * 2.5,
+          alpha: 0.4 + Math.random() * 0.6,
+          color: Math.random() > 0.5 ? '#fde047' : '#f472b6'
+        });
+      }
+      glitterDustRef.current.set(id, dust);
+    }
+
+    bubblesRef.current.push({
+      id,
+      x,
+      y,
+      vx,
+      vy,
+      radius,
+      maxRadius: radius,
+      color,
+      special,
+      hp,
+      maxHp: hp,
+      alpha: 1,
+      scale: 1,
+      wobbleSpeed: 0.04 + Math.random() * 0.05,
+      wobbleOffset: Math.random() * Math.PI * 2
+    });
+  };
+
+  // Canvas setup & animation loop
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const resize = () => {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    };
+    resize();
+    window.addEventListener('resize', resize);
+
+    for (let i = 0; i < 16; i++) {
+      spawnBubble(canvas);
+    }
+
+    let animationFrameId: number;
+
+    const render = () => {
+      const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+      gradient.addColorStop(0, '#0f172a');
+      gradient.addColorStop(0.5, '#1e1b4b');
+      gradient.addColorStop(1, '#311042');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.save();
+      if (screenShakeRef.current.duration > 0) {
+        const dx = (Math.random() - 0.5) * screenShakeRef.current.intensity;
+        const dy = (Math.random() - 0.5) * screenShakeRef.current.intensity;
+        ctx.translate(dx, dy);
+        screenShakeRef.current.duration--;
+      }
+
+      if (!paused && !gameOver) {
+        spawnTimerRef.current++;
+        const spawnInterval = Math.max(20, 55 - wave * 3);
+        if (spawnTimerRef.current >= spawnInterval) {
+          spawnTimerRef.current = 0;
+          if (bubblesRef.current.length < 45) {
+            spawnBubble(canvas);
+          }
+        }
+
+        if (slowMotionActive) {
+          slowMotionTimerRef.current--;
+          if (slowMotionTimerRef.current <= 0) {
+            setSlowMotionActive(false);
+          }
+        }
+      }
+
+      const speedMultiplier = slowMotionActive ? 0.4 : 1;
+
+      // Update & draw bubbles using advanced renderer
+      bubblesRef.current.forEach((b) => {
+        if (!paused && !gameOver) {
+          b.x += b.vx * speedMultiplier;
+          b.y += b.vy * speedMultiplier;
+          b.wobbleOffset += b.wobbleSpeed;
+          b.x += Math.sin(b.wobbleOffset) * 0.6;
+
+          if (b.x - b.radius < 0) { b.x = b.radius; b.vx *= -1; }
+          if (b.x + b.radius > canvas.width) { b.x = canvas.width - b.radius; b.vx *= -1; }
+
+          if (b.y + b.radius < 0) {
+            b.y = canvas.height + b.radius;
+            b.x = b.radius + Math.random() * (canvas.width - b.radius * 2);
+          }
+
+          // Update glitter dust inside bubble
+          const dust = glitterDustRef.current.get(b.id);
+          if (dust) {
+            dust.forEach(g => {
+              g.x += g.vx;
+              g.y += g.vy;
+              if (Math.abs(g.x) > b.radius * 0.8) g.vx *= -1;
+              if (Math.abs(g.y) > b.radius * 0.8) g.vy *= -1;
+            });
+          }
+        }
+
+        const dust = glitterDustRef.current.get(b.id) || [];
+        drawAdvancedBubble(ctx, b, dust);
+      });
+
+      // Update & draw Shockwaves
+      shockwavesRef.current.forEach((sw, idx) => {
+        sw.radius += 4;
+        sw.alpha -= 0.03;
+        if (sw.alpha <= 0) {
+          shockwavesRef.current.splice(idx, 1);
+          return;
+        }
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
+        ctx.strokeStyle = sw.color;
+        ctx.lineWidth = 3.5;
+        ctx.globalAlpha = sw.alpha;
+        ctx.stroke();
+        ctx.restore();
+      });
+
+      // Update & draw Particles
+      particlesRef.current.forEach((p, idx) => {
+        if (!paused && !gameOver) {
+          p.x += p.vx;
+          p.y += p.vy;
+          p.vy += 0.2;
+          p.alpha -= 0.02;
+          p.life++;
+        }
+        if (p.alpha <= 0 || p.life >= p.maxLife) {
+          particlesRef.current.splice(idx, 1);
+          return;
+        }
+
+        ctx.save();
+        ctx.globalAlpha = p.alpha;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      });
+
+      // Update & draw Floating Texts
+      floatingTextsRef.current.forEach((ft, idx) => {
+        if (!paused && !gameOver) {
+          ft.y -= 1.3;
+          ft.alpha -= 0.02;
+          ft.life++;
+        }
+        if (ft.alpha <= 0) {
+          floatingTextsRef.current.splice(idx, 1);
+          return;
+        }
+
+        ctx.save();
+        ctx.globalAlpha = ft.alpha;
+        ctx.font = 'bold 20px sans-serif';
+        ctx.fillStyle = ft.color;
+        ctx.shadowBlur = 10;
+        ctx.shadowColor = 'rgba(0,0,0,0.9)';
+        ctx.textAlign = 'center';
+        ctx.fillText(ft.text, ft.x, ft.y);
+        ctx.restore();
+      });
+
+      ctx.restore();
+
+      animationFrameId = requestAnimationFrame(render);
+    };
+
+    animationFrameId = requestAnimationFrame(render);
+
+    return () => {
+      cancelAnimationFrame(animationFrameId);
+      window.removeEventListener('resize', resize);
+    };
+  }, [paused, gameOver, wave, slowMotionActive]);
+
+  const createExplosion = (x: number, y: number, color: string, count = 20) => {
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 2 + Math.random() * 6;
+      particlesRef.current.push({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        color: Math.random() > 0.5 ? color : '#fde047',
+        size: 3 + Math.random() * 5,
+        alpha: 1,
+        life: 0,
+        maxLife: 35 + Math.random() * 25
+      });
+    }
+  };
+
+  const popBubbleAt = (x: number, y: number) => {
+    if (paused || gameOver) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const clickedIdx = bubblesRef.current.findIndex(b => {
+      const dist = Math.hypot(b.x - x, b.y - y);
+      return dist <= b.radius + 10;
+    });
+
+    if (clickedIdx === -1) return;
+
+    const clickedBubble = bubblesRef.current[clickedIdx];
+    glitterDustRef.current.delete(clickedBubble.id);
+
+    if (clickedBubble.hp > 1) {
+      clickedBubble.hp--;
+      clickedBubble.scale = 1.25;
+      setTimeout(() => { clickedBubble.scale = 1; }, 150);
+      audioManager.playPop(0.8);
+      createExplosion(clickedBubble.x, clickedBubble.y, COLOR_MAP[clickedBubble.color].base, 8);
+      return;
+    }
+
+    audioManager.playPop(1 + Math.random() * 0.6);
+    createExplosion(clickedBubble.x, clickedBubble.y, COLOR_MAP[clickedBubble.color].base);
+
+    shockwavesRef.current.push({
+      x: clickedBubble.x,
+      y: clickedBubble.y,
+      radius: clickedBubble.radius,
+      maxRadius: clickedBubble.radius * 3,
+      color: COLOR_MAP[clickedBubble.color].highlight,
+      alpha: 0.85
+    });
+
+    bubblesRef.current.splice(clickedIdx, 1);
+    setBubblesPoppedCount(prev => prev + 1);
+
+    let pointsEarned = 15 * combo;
+    let chainCount = 1;
+
+    if (clickedBubble.special === 'bomb') {
+      audioManager.playBomb();
+      screenShakeRef.current = { intensity: 9, duration: 18 };
+      bubblesRef.current = bubblesRef.current.filter(b => {
+        const d = Math.hypot(b.x - clickedBubble.x, b.y - clickedBubble.y);
+        if (d < 130) {
+          glitterDustRef.current.delete(b.id);
+          createExplosion(b.x, b.y, COLOR_MAP[b.color].base, 12);
+          pointsEarned += 30;
+          return false;
+        }
+        return true;
+      });
+      floatingTextsRef.current.push({
+        id: Math.random().toString(),
+        text: 'BOOM! 💣',
+        x: clickedBubble.x,
+        y: clickedBubble.y,
+        color: '#f87171',
+        alpha: 1,
+        scale: 1,
+        life: 0
+      });
+    } else if (clickedBubble.special === 'sparkling') {
+      audioManager.playSpecialPop();
+      pointsEarned += 50;
+      floatingTextsRef.current.push({
+        id: Math.random().toString(),
+        text: 'SPARKLE BURST! ✨',
+        x: clickedBubble.x,
+        y: clickedBubble.y,
+        color: '#fde047',
+        alpha: 1,
+        scale: 1,
+        life: 0
+      });
+    } else if (clickedBubble.special === 'glitter') {
+      audioManager.playSpecialPop();
+      pointsEarned += 60;
+      floatingTextsRef.current.push({
+        id: Math.random().toString(),
+        text: 'GLITTER SHOWERS! 🌟',
+        x: clickedBubble.x,
+        y: clickedBubble.y,
+        color: '#ec4899',
+        alpha: 1,
+        scale: 1,
+        life: 0
+      });
+    } else if (clickedBubble.special === 'lightning') {
+      audioManager.playLightning();
+      screenShakeRef.current = { intensity: 6, duration: 12 };
+      bubblesRef.current = bubblesRef.current.filter(b => {
+        if (b.color === clickedBubble.color || Math.hypot(b.x - clickedBubble.x, b.y - clickedBubble.y) < 110) {
+          glitterDustRef.current.delete(b.id);
+          createExplosion(b.x, b.y, COLOR_MAP[b.color].base, 10);
+          pointsEarned += 25;
+          return false;
+        }
+        return true;
+      });
+      floatingTextsRef.current.push({
+        id: Math.random().toString(),
+        text: 'ZAP! ⚡',
+        x: clickedBubble.x,
+        y: clickedBubble.y,
+        color: '#38bdf8',
+        alpha: 1,
+        scale: 1,
+        life: 0
+      });
+    } else if (clickedBubble.special === 'rainbow') {
+      audioManager.playSpecialPop();
+      bubblesRef.current = bubblesRef.current.filter(b => {
+        if (Math.hypot(b.x - clickedBubble.x, b.y - clickedBubble.y) < 140) {
+          glitterDustRef.current.delete(b.id);
+          createExplosion(b.x, b.y, COLOR_MAP[b.color].base, 12);
+          pointsEarned += 40;
+          return false;
+        }
+        return true;
+      });
+      floatingTextsRef.current.push({
+        id: Math.random().toString(),
+        text: 'RAINBOW CASCADE! 🌈',
+        x: clickedBubble.x,
+        y: clickedBubble.y,
+        color: '#ec4899',
+        alpha: 1,
+        scale: 1,
+        life: 0
+      });
+    } else {
+      const matchingBubbles = bubblesRef.current.filter(b => b.color === clickedBubble.color && Math.hypot(b.x - clickedBubble.x, b.y - clickedBubble.y) < 100);
+      if (matchingBubbles.length >= 2) {
+        chainCount += matchingBubbles.length;
+        bubblesRef.current = bubblesRef.current.filter(b => {
+          if (b.color === clickedBubble.color && Math.hypot(b.x - clickedBubble.x, b.y - clickedBubble.y) < 100) {
+            glitterDustRef.current.delete(b.id);
+            createExplosion(b.x, b.y, COLOR_MAP[b.color].base, 10);
+            pointsEarned += 20 * combo;
+            return false;
+          }
+          return true;
+        });
+        audioManager.playCombo(chainCount);
+      }
+    }
+
+    if (chainCount >= 3) {
+      setCombo(prev => {
+        const next = prev + 1;
+        setBestComboCount(c => Math.max(c, next));
+        return next;
+      });
+    } else {
+      setCombo(1);
+    }
+
+    setScore(s => {
+      const nextScore = s + pointsEarned;
+      if (gameMode === 'endless' && Math.floor(nextScore / 500) + 1 > wave) {
+        setWave(w => {
+          const newW = w + 1;
+          audioManager.playWaveComplete();
+          floatingTextsRef.current.push({
+            id: Math.random().toString(),
+            text: `WAVE ${newW}! 🚀`,
+            x: canvas.width / 2,
+            y: canvas.height / 2,
+            color: '#facc15',
+            alpha: 1,
+            scale: 1,
+            life: 0
+          });
+          return newW;
+        });
+      }
+      return nextScore;
+    });
+
+    floatingTextsRef.current.push({
+      id: Math.random().toString(),
+      text: `+${pointsEarned}`,
+      x: clickedBubble.x,
+      y: clickedBubble.y,
+      color: '#facc15',
+      alpha: 1,
+      scale: 1,
+      life: 0
+    });
+
+    spawnBubble(canvas);
+  };
+
+  const handleUsePowerUp = (type: 'vacuum' | 'megaPop' | 'slowMotion' | 'colorBlast') => {
+    if (stats.powerUps[type] <= 0) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    audioManager.playSpecialPop();
+    const updatedStats = {
+      ...stats,
+      powerUps: {
+        ...stats.powerUps,
+        [type]: stats.powerUps[type] - 1
+      }
+    };
+    onUpdateStats(updatedStats);
+
+    if (type === 'vacuum') {
+      const centerX = canvas.width / 2;
+      const centerY = canvas.height / 2;
+      bubblesRef.current.forEach(b => {
+        b.x += (centerX - b.x) * 0.5;
+        b.y += (centerY - b.y) * 0.5;
+      });
+      floatingTextsRef.current.push({
+        id: Math.random().toString(),
+        text: 'BUBBLE VACUUM! 🧲',
+        x: centerX,
+        y: centerY,
+        color: '#38bdf8',
+        alpha: 1,
+        scale: 1,
+        life: 0
+      });
+    } else if (type === 'megaPop') {
+      const poppedCount = Math.floor(bubblesRef.current.length / 2);
+      bubblesRef.current.slice(0, poppedCount).forEach(b => glitterDustRef.current.delete(b.id));
+      bubblesRef.current.splice(0, poppedCount);
+      setScore(s => s + poppedCount * 35);
+      screenShakeRef.current = { intensity: 10, duration: 20 };
+      audioManager.playBomb();
+    } else if (type === 'slowMotion') {
+      setSlowMotionActive(true);
+      slowMotionTimerRef.current = 300;
+    } else if (type === 'colorBlast') {
+      if (bubblesRef.current.length > 0) {
+        const targetColor = bubblesRef.current[0].color;
+        bubblesRef.current.filter(b => b.color === targetColor).forEach(b => glitterDustRef.current.delete(b.id));
+        bubblesRef.current = bubblesRef.current.filter(b => b.color !== targetColor);
+        setScore(s => s + 250);
+        audioManager.playLightning();
+      }
+    }
+  };
+
+  const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    popBubbleAt(x, y);
+  };
+
+  const handleCanvasTouch = (e: React.TouchEvent<HTMLCanvasElement>) => {
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect || e.touches.length === 0) return;
+    const x = e.touches[0].clientX - rect.left;
+    const y = e.touches[0].clientY - rect.top;
+    popBubbleAt(x, y);
+  };
+
+  return (
+    <div className="absolute inset-0 overflow-hidden select-none bg-slate-950">
+      <canvas
+        ref={canvasRef}
+        onClick={handleCanvasClick}
+        onTouchStart={handleCanvasTouch}
+        className="absolute inset-0 w-full h-full cursor-pointer touch-none"
+      />
+
+      <HUD
+        score={score}
+        wave={wave}
+        combo={combo}
+        coins={stats.coins}
+        gameMode={gameMode}
+        timeLeft={timeLeft}
+        challengeObjective={challengeObj ? { title: challengeObj.title, current: challengeObj.objectiveType === 'pop_count' ? bubblesPoppedCount : score, target: challengeObj.targetValue } : undefined}
+        stats={stats}
+        onPause={() => setPaused(true)}
+        onUsePowerUp={handleUsePowerUp}
+        slowMotionActive={slowMotionActive}
+      />
+
+      {paused && (
+        <PauseModal
+          onResume={() => setPaused(false)}
+          onRestart={() => window.location.reload()}
+          onMenu={onReturnMenu}
+        />
+      )}
+
+      {gameOver && (
+        <GameOverModal
+          score={score}
+          highScore={stats.highestScore}
+          bubblesPopped={bubblesPoppedCount}
+          coinsEarned={coins}
+          bestCombo={bestComboCount}
+          isNewBest={isNewBest}
+          gameMode={gameMode}
+          challengeSuccess={challengeSuccess}
+          onRetry={() => window.location.reload()}
+          onMenu={onReturnMenu}
+        />
+      )}
+    </div>
+  );
+};

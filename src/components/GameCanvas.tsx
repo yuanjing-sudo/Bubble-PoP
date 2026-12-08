@@ -13,6 +13,7 @@ interface GameCanvasProps {
   stats: PlayerStats;
   onUpdateStats: (newStats: PlayerStats) => void;
   onReturnMenu: () => void;
+  onRestart: () => void;
 }
 
 const BUBBLE_COLORS: BubbleColor[] = ['red', 'blue', 'green', 'yellow', 'purple', 'orange', 'pink', 'cyan'];
@@ -22,7 +23,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   challengeLevelId = 1,
   stats,
   onUpdateStats,
-  onReturnMenu
+  onReturnMenu,
+  onRestart
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -51,6 +53,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   const slowMotionTimerRef = useRef<number>(0);
   const spawnTimerRef = useRef<number>(0);
   const gameOverRef = useRef(false);
+  const triggerGameOverRef = useRef<(success?: boolean) => void>(() => {});
 
   const challengeObj = gameMode === 'challenge' ? CHALLENGE_LEVELS.find(l => l.id === challengeLevelId) : null;
 
@@ -62,7 +65,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           setTimeLeft(prev => {
             if (prev <= 1) {
               clearInterval(timer);
-              handleTriggerGameOver(false);
+              triggerGameOverRef.current(false);
               return 0;
             }
             return prev - 1;
@@ -71,7 +74,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       }, 1000);
       return () => clearInterval(timer);
     }
-  }, [gameMode, paused, gameOver, handleTriggerGameOver]);
+  }, [gameMode, paused, gameOver]);
 
   const handleTriggerGameOver = useCallback((success = false) => {
     if (gameOverRef.current) return;
@@ -112,6 +115,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     onUpdateStats(updatedStats);
   }, [score, stats, bubblesPoppedCount, bestComboCount, gameMode, challengeLevelId]);
 
+  triggerGameOverRef.current = handleTriggerGameOver;
+
   // Check challenge objective
   useEffect(() => {
     if (gameMode === 'challenge' && challengeObj) {
@@ -125,7 +130,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         handleTriggerGameOver(true);
       }
     }
-  }, [score, bubblesPoppedCount, challengeCurrentVal, gameMode, challengeObj]);
+  }, [score, bubblesPoppedCount, challengeCurrentVal, gameMode, challengeObj, handleTriggerGameOver]);
 
   // Spawn bubbles function with sparkling & glitter types
   const spawnBubble = (canvas: HTMLCanvasElement, forcedSpecial?: SpecialBubbleType) => {
@@ -676,7 +681,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       {paused && (
         <PauseModal
           onResume={() => setPaused(false)}
-          onRestart={() => window.location.reload()}
+          onRestart={onRestart}
           onMenu={onReturnMenu}
         />
       )}
@@ -691,7 +696,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           isNewBest={isNewBest}
           gameMode={gameMode}
           challengeSuccess={challengeSuccess}
-          onRetry={() => window.location.reload()}
+          onRetry={onRestart}
           onMenu={onReturnMenu}
         />
       )}

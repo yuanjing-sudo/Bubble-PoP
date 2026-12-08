@@ -130,6 +130,11 @@ export const loadPlayerStats = (): PlayerStats => {
   }
 };
 
+export const resetPlayerStats = (): PlayerStats => {
+  try { localStorage.removeItem(STORAGE_KEY); } catch (e) { console.error('Failed to reset stats', e); }
+  return createDefaultStats();
+};
+
 export const savePlayerStats = (stats: PlayerStats) => {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(stats));

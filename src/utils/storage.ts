@@ -80,7 +80,8 @@ export const purchaseCosmetic = (stats: PlayerStats, itemId: string): PlayerStat
 };
 
 export const purchasePowerUpPack = (stats: PlayerStats, type: PowerUpType, price: number, quantity = 3): PlayerStats | null => {
-  if (!Number.isFinite(price) || price < 0 || !Number.isInteger(quantity) || quantity <= 0 || stats.coins < price) return null;
+  const validTypes: PowerUpType[] = ['vacuum', 'megaPop', 'slowMotion', 'colorBlast'];
+  if (!validTypes.includes(type) || !Number.isFinite(price) || price < 0 || !Number.isInteger(quantity) || quantity <= 0 || stats.coins < price) return null;
   return { ...stats, coins: stats.coins - price, powerUps: { ...stats.powerUps, [type]: stats.powerUps[type] + quantity } };
 };
 

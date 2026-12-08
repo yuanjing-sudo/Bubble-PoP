@@ -139,21 +139,26 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     const y = canvas.height + radius + Math.random() * 50;
     const vx = (Math.random() - 0.5) * 1.5;
     const vy = -(1.2 + Math.random() * 1.8);
-    const color = BUBBLE_COLORS[Math.floor(Math.random() * BUBBLE_COLORS.length)];
+    // Level 2 is a colour-matching tutorial: keep its palette readable and
+    // disable special bubbles so the chain objective is fair and learnable.
+    const isColorMatchLevel = gameMode === 'challenge' && challengeLevelId === 2;
+    const colorPool = isColorMatchLevel ? BUBBLE_COLORS.slice(0, 4) : BUBBLE_COLORS;
+    const color = colorPool[Math.floor(Math.random() * colorPool.length)];
 
     let special: SpecialBubbleType = 'normal';
     if (forcedSpecial) {
       special = forcedSpecial;
-    } else {
+    } else if (!isColorMatchLevel) {
+      // Keep most bubbles normal; introduce rarer powers as waves progress.
       const rand = Math.random();
-      if (wave >= 2 && rand < 0.12) special = 'sparkling';
-      else if (wave >= 2 && rand < 0.22) special = 'glitter';
-      else if (wave >= 3 && rand < 0.30) special = 'bomb';
-      else if (wave >= 4 && rand < 0.38) special = 'rainbow';
-      else if (wave >= 5 && rand < 0.45) special = 'lightning';
-      else if (rand < 0.52) special = 'multiplier';
-      else if (rand < 0.58) special = 'giant';
-      else if (rand < 0.64) special = 'frozen';
+      if (wave >= 2 && rand < 0.04) special = 'sparkling';
+      else if (wave >= 2 && rand < 0.07) special = 'glitter';
+      else if (wave >= 3 && rand < 0.10) special = 'bomb';
+      else if (wave >= 4 && rand < 0.13) special = 'rainbow';
+      else if (wave >= 5 && rand < 0.16) special = 'lightning';
+      else if (rand < 0.20) special = 'multiplier';
+      else if (rand < 0.23) special = 'giant';
+      else if (rand < 0.26) special = 'frozen';
     }
 
     const hp = special === 'giant' ? 3 : special === 'frozen' ? 2 : 1;
@@ -210,7 +215,21 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     window.addEventListener('resize', resize);
 
     if (bubblesRef.current.length === 0) {
-      for (let i = 0; i < 16; i++) spawnBubble(canvas);
+      const startingCount = gameMode === 'challenge' && challengeLevelId === 2 ? 18 : 16;
+      for (let i = 0; i < startingCount; i++) {
+        spawnBubble(canvas);
+        if (gameMode === 'challenge' && challengeLevelId === 2) {
+          // Seed three visible, separated colour groups so players can learn
+          // the chain mechanic immediately instead of waiting on RNG.
+          const bubble = bubblesRef.current[bubblesRef.current.length - 1];
+          const group = Math.floor(i / 6);
+          bubble.color = BUBBLE_COLORS[group];
+          bubble.x = canvas.width * (0.2 + group * 0.3) + (Math.random() - 0.5) * 80;
+          bubble.y = canvas.height * 0.72 + (Math.random() - 0.5) * 60;
+          bubble.vx *= 0.45;
+          bubble.vy *= 0.45;
+        }
+      }
     }
 
     let animationFrameId: number;
@@ -639,28 +658,17 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     }
   };
 
-  const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    popBubbleAt(x, y);
-  };
-
-  const handleCanvasTouch = (e: React.TouchEvent<HTMLCanvasElement>) => {
-    const rect = canvasRef.current?.getBoundingClientRect();
-    if (!rect || e.touches.length === 0) return;
-    const x = e.touches[0].clientX - rect.left;
-    const y = e.touches[0].clientY - rect.top;
-    popBubbleAt(x, y);
+    popBubbleAt(e.clientX - rect.left, e.clientY - rect.top);
   };
 
   return (
     <div className="absolute inset-0 overflow-hidden select-none bg-slate-950">
       <canvas
         ref={canvasRef}
-        onClick={handleCanvasClick}
-        onTouchStart={handleCanvasTouch}
+        onPointerDown={handleCanvasPointerDown}
         className="absolute inset-0 w-full h-full cursor-pointer touch-none"
       />
 

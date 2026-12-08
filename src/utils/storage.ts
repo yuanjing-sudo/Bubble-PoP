@@ -46,17 +46,58 @@ const DEFAULT_STATS: PlayerStats = {
   challengeProgress: {}
 };
 
+const createDefaultStats = (): PlayerStats => ({
+  ...DEFAULT_STATS,
+  unlockedSkins: [...DEFAULT_STATS.unlockedSkins],
+  unlockedThemes: [...DEFAULT_STATS.unlockedThemes],
+  unlockedEffects: [...DEFAULT_STATS.unlockedEffects],
+  powerUps: { ...DEFAULT_STATS.powerUps },
+  challengeProgress: {}
+});
+
 export const loadPlayerStats = (): PlayerStats => {
   try {
     const data = localStorage.getItem(STORAGE_KEY);
-    if (data) {
-      const parsed = JSON.parse(data);
-      return { ...DEFAULT_STATS, ...parsed, powerUps: { ...DEFAULT_STATS.powerUps, ...(parsed.powerUps || {}) } };
+    if (!data) return createDefaultStats();
+
+    const parsed: Partial<PlayerStats> = JSON.parse(data);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return createDefaultStats();
     }
+
+    const finiteNumber = (value: unknown, fallback: number) =>
+      typeof value === 'number' && Number.isFinite(value) ? Math.max(0, value) : fallback;
+    const validStringArray = (value: unknown, fallback: string[]) =>
+      Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [...fallback];
+
+    return {
+      ...createDefaultStats(),
+      ...parsed,
+      coins: finiteNumber(parsed.coins, DEFAULT_STATS.coins),
+      totalBubblesPopped: finiteNumber(parsed.totalBubblesPopped, 0),
+      highestScore: finiteNumber(parsed.highestScore, 0),
+      bestCombo: finiteNumber(parsed.bestCombo, 0),
+      level: Math.max(1, finiteNumber(parsed.level, 1)),
+      xp: finiteNumber(parsed.xp, 0),
+      unlockedSkins: validStringArray(parsed.unlockedSkins, DEFAULT_STATS.unlockedSkins),
+      unlockedThemes: validStringArray(parsed.unlockedThemes, DEFAULT_STATS.unlockedThemes),
+      unlockedEffects: validStringArray(parsed.unlockedEffects, DEFAULT_STATS.unlockedEffects),
+      powerUps: {
+        vacuum: finiteNumber(parsed.powerUps?.vacuum, DEFAULT_STATS.powerUps.vacuum),
+        megaPop: finiteNumber(parsed.powerUps?.megaPop, DEFAULT_STATS.powerUps.megaPop),
+        slowMotion: finiteNumber(parsed.powerUps?.slowMotion, DEFAULT_STATS.powerUps.slowMotion),
+        colorBlast: finiteNumber(parsed.powerUps?.colorBlast, DEFAULT_STATS.powerUps.colorBlast)
+      },
+      challengeProgress: parsed.challengeProgress && typeof parsed.challengeProgress === 'object'
+        ? parsed.challengeProgress
+        : {},
+      lastDailyClaim: typeof parsed.lastDailyClaim === 'string' ? parsed.lastDailyClaim : '',
+      dailyStreak: finiteNumber(parsed.dailyStreak, 0)
+    };
   } catch (e) {
     console.error('Failed to load stats', e);
+    return createDefaultStats();
   }
-  return DEFAULT_STATS;
 };
 
 export const savePlayerStats = (stats: PlayerStats) => {

@@ -636,7 +636,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       bubblesRef.current.forEach(b => {
         b.x += (centerX - b.x) * 0.5;
         b.y += (centerY - b.y) * 0.5;
+        b.vx = (centerX - b.x) * 0.025;
+        b.vy = (centerY - b.y) * 0.025;
       });
+      shockwavesRef.current.push({ x: centerX, y: centerY, radius: 12, maxRadius: Math.max(canvas.width, canvas.height) * 0.45, color: '#38bdf8', alpha: 0.9 });
       floatingTextsRef.current.push({
         id: Math.random().toString(),
         text: 'BUBBLE VACUUM! 🧲',
@@ -649,8 +652,15 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       });
     } else if (type === 'megaPop') {
       const poppedCount = Math.floor(bubblesRef.current.length / 2);
-      bubblesRef.current.slice(0, poppedCount).forEach(b => glitterDustRef.current.delete(b.id));
-      bubblesRef.current.splice(0, poppedCount);
+      const poppedBubbles = bubblesRef.current.splice(0, poppedCount);
+      poppedBubbles.forEach(b => {
+        glitterDustRef.current.delete(b.id);
+        createExplosion(b.x, b.y, COLOR_MAP[b.color].base, 10);
+      });
+      floatingTextsRef.current.push({
+        id: Math.random().toString(), text: `MEGA POP! -${poppedCount}`,
+        x: canvas.width / 2, y: canvas.height / 2, color: '#facc15', alpha: 1, scale: 1, life: 0
+      });
       setBubblesPoppedCount(count => count + poppedCount);
       setScore(s => s + poppedCount * 35);
       screenShakeRef.current = { intensity: 10, duration: 20 };
@@ -660,9 +670,17 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       slowMotionTimerRef.current = 300;
     } else if (type === 'colorBlast') {
       if (bubblesRef.current.length > 0) {
-        const targetColor = bubblesRef.current[0].color;
+        const availableColors = [...new Set(bubblesRef.current.map(b => b.color))];
+        const targetColor = availableColors[Math.floor(Math.random() * availableColors.length)];
         const removed = bubblesRef.current.filter(b => b.color === targetColor);
-        removed.forEach(b => glitterDustRef.current.delete(b.id));
+        removed.forEach(b => {
+          glitterDustRef.current.delete(b.id);
+          createExplosion(b.x, b.y, COLOR_MAP[b.color].base, 10);
+        });
+        floatingTextsRef.current.push({
+          id: Math.random().toString(), text: `${targetColor.toUpperCase()} BLAST!`,
+          x: canvas.width / 2, y: canvas.height / 2, color: COLOR_MAP[targetColor].highlight, alpha: 1, scale: 1, life: 0
+        });
         bubblesRef.current = bubblesRef.current.filter(b => b.color !== targetColor);
         setBubblesPoppedCount(count => count + removed.length);
         setScore(s => s + 250);

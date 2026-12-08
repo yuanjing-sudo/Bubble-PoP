@@ -1,5 +1,7 @@
 import { PlayerStats, ShopItem } from '../types';
 
+export type PowerUpType = keyof PlayerStats['powerUps'];
+
 const STORAGE_KEY = 'pop_the_bubbles_save_v1';
 
 export const SHOP_ITEMS: ShopItem[] = [
@@ -55,6 +57,33 @@ const createDefaultStats = (): PlayerStats => ({
   challengeProgress: {}
 });
 
+
+export const createFreshPlayerStats = (): PlayerStats => createDefaultStats();
+
+export const purchaseCosmetic = (stats: PlayerStats, itemId: string): PlayerStats | null => {
+  const item = SHOP_ITEMS.find(candidate => candidate.id === itemId);
+  if (!item) return null;
+  const key = item.type === 'skin' ? 'unlockedSkins' : item.type === 'theme' ? 'unlockedThemes' : 'unlockedEffects';
+  const owned = stats[key];
+  const equipped = item.type === 'skin' ? stats.currentSkin : item.type === 'theme' ? stats.currentTheme : stats.currentEffect;
+  if (owned.includes(item.id)) {
+    if (equipped === item.id) return null;
+    return { ...stats, ...(item.type === 'skin' ? { currentSkin: item.id } : item.type === 'theme' ? { currentTheme: item.id } : { currentEffect: item.id }) };
+  }
+  if (stats.coins < item.price) return null;
+  return {
+    ...stats,
+    coins: stats.coins - item.price,
+    [key]: [...owned, item.id],
+    ...(item.type === 'skin' ? { currentSkin: item.id } : item.type === 'theme' ? { currentTheme: item.id } : { currentEffect: item.id })
+  };
+};
+
+export const purchasePowerUpPack = (stats: PlayerStats, type: PowerUpType, price: number, quantity = 3): PlayerStats | null => {
+  if (!Number.isFinite(price) || price < 0 || !Number.isInteger(quantity) || quantity <= 0 || stats.coins < price) return null;
+  return { ...stats, coins: stats.coins - price, powerUps: { ...stats.powerUps, [type]: stats.powerUps[type] + quantity } };
+};
+
 export const loadPlayerStats = (): PlayerStats => {
   try {
     const data = localStorage.getItem(STORAGE_KEY);
@@ -79,18 +108,19 @@ export const loadPlayerStats = (): PlayerStats => {
       bestCombo: finiteNumber(parsed.bestCombo, 0),
       level: Math.max(1, finiteNumber(parsed.level, 1)),
       xp: finiteNumber(parsed.xp, 0),
-      unlockedSkins: validStringArray(parsed.unlockedSkins, DEFAULT_STATS.unlockedSkins),
-      unlockedThemes: validStringArray(parsed.unlockedThemes, DEFAULT_STATS.unlockedThemes),
-      unlockedEffects: validStringArray(parsed.unlockedEffects, DEFAULT_STATS.unlockedEffects),
+      unlockedSkins: [...new Set(validStringArray(parsed.unlockedSkins, DEFAULT_STATS.unlockedSkins).filter(id => SHOP_ITEMS.some(item => item.id === id && item.type === 'skin')))],
+      unlockedThemes: [...new Set(validStringArray(parsed.unlockedThemes, DEFAULT_STATS.unlockedThemes).filter(id => SHOP_ITEMS.some(item => item.id === id && item.type === 'theme')))],
+      unlockedEffects: [...new Set(validStringArray(parsed.unlockedEffects, DEFAULT_STATS.unlockedEffects).filter(id => SHOP_ITEMS.some(item => item.id === id && item.type === 'effect')))],
       powerUps: {
         vacuum: finiteNumber(parsed.powerUps?.vacuum, DEFAULT_STATS.powerUps.vacuum),
         megaPop: finiteNumber(parsed.powerUps?.megaPop, DEFAULT_STATS.powerUps.megaPop),
         slowMotion: finiteNumber(parsed.powerUps?.slowMotion, DEFAULT_STATS.powerUps.slowMotion),
         colorBlast: finiteNumber(parsed.powerUps?.colorBlast, DEFAULT_STATS.powerUps.colorBlast)
       },
-      challengeProgress: parsed.challengeProgress && typeof parsed.challengeProgress === 'object'
-        ? parsed.challengeProgress
-        : {},
+      currentSkin: typeof parsed.currentSkin === 'string' && SHOP_ITEMS.some(item => item.id === parsed.currentSkin && item.type === 'skin') && validStringArray(parsed.unlockedSkins, DEFAULT_STATS.unlockedSkins).includes(parsed.currentSkin) ? parsed.currentSkin : DEFAULT_STATS.currentSkin,
+      currentTheme: typeof parsed.currentTheme === 'string' && SHOP_ITEMS.some(item => item.id === parsed.currentTheme && item.type === 'theme') && validStringArray(parsed.unlockedThemes, DEFAULT_STATS.unlockedThemes).includes(parsed.currentTheme) ? parsed.currentTheme : DEFAULT_STATS.currentTheme,
+      currentEffect: typeof parsed.currentEffect === 'string' && SHOP_ITEMS.some(item => item.id === parsed.currentEffect && item.type === 'effect') && validStringArray(parsed.unlockedEffects, DEFAULT_STATS.unlockedEffects).includes(parsed.currentEffect) ? parsed.currentEffect : DEFAULT_STATS.currentEffect,
+      challengeProgress: parsed.challengeProgress && typeof parsed.challengeProgress === 'object' && !Array.isArray(parsed.challengeProgress) ? parsed.challengeProgress : {},
       lastDailyClaim: typeof parsed.lastDailyClaim === 'string' ? parsed.lastDailyClaim : '',
       dailyStreak: finiteNumber(parsed.dailyStreak, 0)
     };

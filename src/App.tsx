@@ -19,6 +19,7 @@ export default function App() {
   const [screen, setScreen] = useState<'menu' | 'playing' | 'shop' | 'daily' | 'settings' | 'levels'>('menu');
   const [gameMode, setGameMode] = useState<GameMode>('endless');
   const [challengeLevelId, setChallengeLevelId] = useState<number>(1);
+  const [gameSession, setGameSession] = useState(0);
 
   const handleUpdateStats = (newStats: PlayerStats) => {
     setStats(newStats);
@@ -28,6 +29,7 @@ export default function App() {
   const handleStartGame = (mode: GameMode, levelId = 1) => {
     setGameMode(mode);
     setChallengeLevelId(levelId);
+    setGameSession(session => session + 1);
     setScreen('playing');
     audioManager.startMusic();
   };
@@ -57,7 +59,12 @@ export default function App() {
           challengeLevelId={challengeLevelId}
           stats={stats}
           onUpdateStats={handleUpdateStats}
-          onReturnMenu={() => setScreen('menu')}
+          onReturnMenu={() => {
+            audioManager.stopMusic();
+            setScreen('menu');
+          }}
+          onRestart={() => handleStartGame(gameMode, challengeLevelId)}
+          key={gameSession}
         />
       )}
 

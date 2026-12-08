@@ -24,7 +24,8 @@ export interface GlitterParticle {
 export function drawAdvancedBubble(
   ctx: CanvasRenderingContext2D,
   b: Bubble,
-  glitterDust: GlitterParticle[]
+  glitterDust: GlitterParticle[],
+  skin = 'skin_classic'
 ) {
   ctx.save();
   ctx.translate(b.x, b.y);
@@ -35,6 +36,21 @@ export function drawAdvancedBubble(
   ctx.scale(b.scale + wobbleX, b.scale - wobbleY);
 
   const colors = COLOR_MAP[b.color] || COLOR_MAP.blue;
+
+  // Equipped shop skin changes the actual bubble material, not just its shop preview.
+  if (skin === 'skin_neon') {
+    ctx.shadowBlur = 24;
+    ctx.shadowColor = colors.highlight;
+  } else if (skin === 'skin_galaxy') {
+    ctx.shadowBlur = 18;
+    ctx.shadowColor = '#a78bfa';
+  } else if (skin === 'skin_crystal') {
+    ctx.shadowBlur = 12;
+    ctx.shadowColor = '#67e8f9';
+  } else if (skin === 'skin_candy') {
+    ctx.shadowBlur = 15;
+    ctx.shadowColor = '#fb7185';
+  }
 
   // Special aura / glow
   if (b.special === 'sparkling') {
@@ -64,6 +80,25 @@ export function drawAdvancedBubble(
     grad.addColorStop(0.3, '#eab308');
     grad.addColorStop(0.6, '#06b6d4');
     grad.addColorStop(1, '#a855f7');
+  } else if (skin === 'skin_neon') {
+    grad.addColorStop(0, '#ffffff');
+    grad.addColorStop(0.35, colors.base);
+    grad.addColorStop(1, '#111827');
+  } else if (skin === 'skin_galaxy') {
+    grad.addColorStop(0, '#e9d5ff');
+    grad.addColorStop(0.35, '#7c3aed');
+    grad.addColorStop(0.72, colors.base);
+    grad.addColorStop(1, '#1e1b4b');
+  } else if (skin === 'skin_crystal') {
+    grad.addColorStop(0, '#ffffff');
+    grad.addColorStop(0.25, '#a5f3fc');
+    grad.addColorStop(0.65, colors.highlight);
+    grad.addColorStop(1, '#164e63');
+  } else if (skin === 'skin_candy') {
+    grad.addColorStop(0, '#fff1f2');
+    grad.addColorStop(0.35, '#fb7185');
+    grad.addColorStop(0.65, '#f97316');
+    grad.addColorStop(1, '#9f1239');
   } else {
     grad.addColorStop(0, colors.highlight);
     grad.addColorStop(0.7, colors.base);

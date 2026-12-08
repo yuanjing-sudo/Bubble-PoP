@@ -236,10 +236,17 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     let animationFrameId: number;
 
     const render = () => {
+      const themePalettes: Record<string, [string, string, string]> = {
+        theme_space: ['#0f172a', '#1e1b4b', '#311042'],
+        theme_ocean: ['#082f49', '#075985', '#0c4a6e'],
+        theme_sunset: ['#7c2d12', '#9a3412', '#4c1d95'],
+        theme_candyland: ['#831843', '#6b21a8', '#312e81']
+      };
+      const palette = themePalettes[stats.currentTheme] || themePalettes.theme_space;
       const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
-      gradient.addColorStop(0, '#0f172a');
-      gradient.addColorStop(0.5, '#1e1b4b');
-      gradient.addColorStop(1, '#311042');
+      gradient.addColorStop(0, palette[0]);
+      gradient.addColorStop(0.5, palette[1]);
+      gradient.addColorStop(1, palette[2]);
       ctx.fillStyle = gradient;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
@@ -300,7 +307,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         }
 
         const dust = glitterDustRef.current.get(b.id) || [];
-        drawAdvancedBubble(ctx, b, dust);
+        drawAdvancedBubble(ctx, b, dust, stats.currentSkin);
       });
 
       // Update & draw Shockwaves
@@ -391,8 +398,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         y,
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed,
-        color: Math.random() > 0.5 ? color : '#fde047',
-        size: 3 + Math.random() * 5,
+        color: stats.currentEffect === 'effect_lightning' ? (Math.random() > 0.5 ? '#38bdf8' : '#facc15') : stats.currentEffect === 'effect_firework' ? ['#f97316', '#ef4444', '#facc15', '#38bdf8'][Math.floor(Math.random() * 4)] : ['#eab308', '#ec4899', '#22c55e', '#38bdf8', color][Math.floor(Math.random() * 5)],
+        size: (stats.currentEffect === 'effect_firework' ? 4.5 : 3) + Math.random() * (stats.currentEffect === 'effect_firework' ? 6 : 5),
         alpha: 1,
         life: 0,
         maxLife: 35 + Math.random() * 25

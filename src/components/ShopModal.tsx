@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { X, ShoppingBag, Sparkles, Check, Lock } from 'lucide-react';
 import { PlayerStats } from '../types';
-import { SHOP_ITEMS } from '../utils/storage';
+import { SHOP_ITEMS, purchaseCosmetic, purchasePowerUpPack, PowerUpType } from '../utils/storage';
 import { audioManager } from '../utils/audio';
 
 interface ShopModalProps {
@@ -17,62 +17,27 @@ export const ShopModal: React.FC<ShopModalProps> = ({
 }) => {
   const [tab, setTab] = useState<'skins' | 'themes' | 'effects' | 'powerups'>('skins');
 
-  const handleBuySkinThemeEffect = (item: typeof SHOP_ITEMS[0]) => {
+  const handleBuySkinThemeEffect = (item: typeof SHOP_ITEMS[number]) => {
     audioManager.playButton();
-    const isUnlocked = item.type === 'skin' 
-      ? stats.unlockedSkins.includes(item.id)
-      : item.type === 'theme'
-      ? stats.unlockedThemes.includes(item.id)
-      : stats.unlockedEffects.includes(item.id);
-
-    if (isUnlocked) {
-      // Equip
-      const updated = { ...stats };
-      if (item.type === 'skin') updated.currentSkin = item.id;
-      if (item.type === 'theme') updated.currentTheme = item.id;
-      if (item.type === 'effect') updated.currentEffect = item.id;
-      onUpdateStats(updated);
-    } else {
-      // Purchase
-      if (stats.coins >= item.price) {
-        const updated = {
-          ...stats,
-          coins: stats.coins - item.price
-        };
-        if (item.type === 'skin') {
-          updated.unlockedSkins = [...stats.unlockedSkins, item.id];
-          updated.currentSkin = item.id;
-        } else if (item.type === 'theme') {
-          updated.unlockedThemes = [...stats.unlockedThemes, item.id];
-          updated.currentTheme = item.id;
-        } else if (item.type === 'effect') {
-          updated.unlockedEffects = [...stats.unlockedEffects, item.id];
-          updated.currentEffect = item.id;
-        }
-        audioManager.playWaveComplete();
-        onUpdateStats(updated);
-      } else {
-        alert("Not enough coins! Play more games to earn coins.");
-      }
+    const updated = purchaseCosmetic(stats, item.id);
+    if (!updated) {
+      const alreadyEquipped = item.type === 'skin' ? stats.currentSkin === item.id : item.type === 'theme' ? stats.currentTheme === item.id : stats.currentEffect === item.id;
+      if (!alreadyEquipped && stats.coins < item.price) alert("Not enough coins! Play more games to earn coins.");
+      return;
     }
+    if (updated.coins < stats.coins) audioManager.playWaveComplete();
+    onUpdateStats(updated);
   };
 
-  const handleBuyPowerUp = (type: 'vacuum' | 'megaPop' | 'slowMotion' | 'colorBlast', price: number) => {
+  const handleBuyPowerUp = (type: PowerUpType, price: number) => {
     audioManager.playButton();
-    if (stats.coins >= price) {
-      const updated = {
-        ...stats,
-        coins: stats.coins - price,
-        powerUps: {
-          ...stats.powerUps,
-          [type]: stats.powerUps[type] + 3
-        }
-      };
-      audioManager.playSpecialPop();
-      onUpdateStats(updated);
-    } else {
+    const updated = purchasePowerUpPack(stats, type, price, 3);
+    if (!updated) {
       alert("Not enough coins!");
+      return;
     }
+    audioManager.playSpecialPop();
+    onUpdateStats(updated);
   };
 
   return (
@@ -192,7 +157,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
               { id: 'vacuum', name: 'Bubble Vacuum Pack (+3)', desc: 'Pulls nearby bubbles together for easy chains.', price: 100, icon: '🧲' },
               { id: 'megaPop', name: 'Mega Pop Pack (+3)', desc: 'Pops a large area of bubbles instantly.', price: 150, icon: '⚡' },
               { id: 'slowMotion', name: 'Slow Motion Pack (+3)', desc: 'Slows down bubble movement temporarily.', price: 120, icon: '✨' },
-              { id: 'colorBlast', name: 'Color Blast Pack (+3)', desc: 'Removes every bubble of a random color.', price: 200, icon: '💥' }
+              { id: 'colorBlast', name: 'Color Blast Pack (+3)', desc: 'Removes every bubble of one randomly selected color.', price: 200, icon: '💥' }
             ].map(pu => (
               <div key={pu.id} className="bg-white/10 backdrop-blur-md border border-white/20 rounded-2xl p-4 flex items-center justify-between">
                 <div className="flex items-center gap-4">
@@ -209,7 +174,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                 </div>
 
                 <button
-                  onClick={() => handleBuyPowerUp(pu.id as any, pu.price)}
+                  onClick={() => handleBuyPowerUp(pu.id as PowerUpType, pu.price)}
                   className="bg-yellow-500 hover:bg-yellow-600 text-slate-950 px-5 py-2.5 rounded-xl font-extrabold text-xs shadow-lg transition active:scale-95 flex items-center gap-1.5"
                 >
                   🪙 {pu.price}

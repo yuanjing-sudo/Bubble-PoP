@@ -5,7 +5,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { GameMode, PlayerStats } from './types';
-import { loadPlayerStats, savePlayerStats } from './utils/storage';
+import { loadPlayerStats, savePlayerStats, resetPlayerStats } from './utils/storage';
 import { MainMenu } from './components/MainMenu';
 import { GameCanvas } from './components/GameCanvas';
 import { ShopModal } from './components/ShopModal';
@@ -88,8 +88,7 @@ export default function App() {
         <SettingsModal
           onClose={() => setScreen('menu')}
           onResetData={() => {
-            localStorage.clear();
-            setStats(loadPlayerStats());
+            setStats(resetPlayerStats());
           }}
         />
       )}

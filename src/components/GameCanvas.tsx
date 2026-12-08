@@ -96,6 +96,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
     const updatedStats = {
       ...stats,
+      challengeProgress: { ...stats.challengeProgress },
       coins: stats.coins + earnedCoins,
       totalBubblesPopped: stats.totalBubblesPopped + bubblesPoppedCount,
       highestScore: Math.max(stats.highestScore, score),
@@ -437,7 +438,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     glitterDustRef.current.delete(clickedBubble.id);
 
     let poppedThisAction = 1;
-    let pointsEarned = 15 * combo;
+    let pointsEarned = 15 * combo * (clickedBubble.special === 'multiplier' ? 2 : 1);
     let chainCount = 1;
 
     if (clickedBubble.special === 'bomb') {

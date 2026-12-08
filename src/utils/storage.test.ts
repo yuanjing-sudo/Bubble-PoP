@@ -87,10 +87,10 @@ describe('player save data', () => {
 
 describe('shop transactions', () => {
   it('charges once and equips a newly purchased cosmetic', () => {
-    const stats = createFreshPlayerStats();
+    const stats = { ...createFreshPlayerStats(), coins: 1000 };
     const updated = purchaseCosmetic(stats, 'skin_neon');
     assert.ok(updated);
-    assert.equal(updated.coins, 150 - SHOP_ITEMS.find(item => item.id === 'skin_neon')!.price);
+    assert.equal(updated.coins, 1000 - SHOP_ITEMS.find(item => item.id === 'skin_neon')!.price);
     assert.equal(updated.currentSkin, 'skin_neon');
     assert.equal(updated.unlockedSkins.includes('skin_neon'), true);
     assert.equal(stats.coins, 150);

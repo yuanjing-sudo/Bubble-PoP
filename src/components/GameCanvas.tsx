@@ -303,12 +303,14 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       });
 
       // Update & draw Shockwaves
-      shockwavesRef.current.forEach((sw, idx) => {
+      // Iterate backwards when removing transient effects so no adjacent item is skipped.
+      for (let idx = shockwavesRef.current.length - 1; idx >= 0; idx--) {
+        const sw = shockwavesRef.current[idx];
         sw.radius += 4;
         sw.alpha -= 0.03;
         if (sw.alpha <= 0) {
           shockwavesRef.current.splice(idx, 1);
-          return;
+          continue;
         }
         ctx.save();
         ctx.beginPath();
@@ -318,10 +320,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         ctx.globalAlpha = sw.alpha;
         ctx.stroke();
         ctx.restore();
-      });
+      }
 
       // Update & draw Particles
-      particlesRef.current.forEach((p, idx) => {
+      for (let idx = particlesRef.current.length - 1; idx >= 0; idx--) {
+        const p = particlesRef.current[idx];
         if (!paused && !gameOver) {
           p.x += p.vx;
           p.y += p.vy;
@@ -331,9 +334,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         }
         if (p.alpha <= 0 || p.life >= p.maxLife) {
           particlesRef.current.splice(idx, 1);
-          return;
+          continue;
         }
-
         ctx.save();
         ctx.globalAlpha = p.alpha;
         ctx.fillStyle = p.color;
@@ -341,10 +343,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
-      });
+      }
 
       // Update & draw Floating Texts
-      floatingTextsRef.current.forEach((ft, idx) => {
+      for (let idx = floatingTextsRef.current.length - 1; idx >= 0; idx--) {
+        const ft = floatingTextsRef.current[idx];
         if (!paused && !gameOver) {
           ft.y -= 1.3;
           ft.alpha -= 0.02;
@@ -352,9 +355,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         }
         if (ft.alpha <= 0) {
           floatingTextsRef.current.splice(idx, 1);
-          return;
+          continue;
         }
-
         ctx.save();
         ctx.globalAlpha = ft.alpha;
         ctx.font = 'bold 20px sans-serif';
@@ -364,7 +366,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         ctx.textAlign = 'center';
         ctx.fillText(ft.text, ft.x, ft.y);
         ctx.restore();
-      });
+      }
 
       ctx.restore();
 
@@ -606,7 +608,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   };
 
   const handleUsePowerUp = (type: 'vacuum' | 'megaPop' | 'slowMotion' | 'colorBlast') => {
-    if (stats.powerUps[type] <= 0) return;
+    if (paused || gameOver || stats.powerUps[type] <= 0) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
 
@@ -641,6 +643,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       const poppedCount = Math.floor(bubblesRef.current.length / 2);
       bubblesRef.current.slice(0, poppedCount).forEach(b => glitterDustRef.current.delete(b.id));
       bubblesRef.current.splice(0, poppedCount);
+      setBubblesPoppedCount(count => count + poppedCount);
       setScore(s => s + poppedCount * 35);
       screenShakeRef.current = { intensity: 10, duration: 20 };
       audioManager.playBomb();
@@ -650,8 +653,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     } else if (type === 'colorBlast') {
       if (bubblesRef.current.length > 0) {
         const targetColor = bubblesRef.current[0].color;
-        bubblesRef.current.filter(b => b.color === targetColor).forEach(b => glitterDustRef.current.delete(b.id));
+        const removed = bubblesRef.current.filter(b => b.color === targetColor);
+        removed.forEach(b => glitterDustRef.current.delete(b.id));
         bubblesRef.current = bubblesRef.current.filter(b => b.color !== targetColor);
+        setBubblesPoppedCount(count => count + removed.length);
         setScore(s => s + 250);
         audioManager.playLightning();
       }

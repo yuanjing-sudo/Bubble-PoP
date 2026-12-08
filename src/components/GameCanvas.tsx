@@ -50,6 +50,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   const screenShakeRef = useRef<{ intensity: number; duration: number }>({ intensity: 0, duration: 0 });
   const slowMotionTimerRef = useRef<number>(0);
   const spawnTimerRef = useRef<number>(0);
+  const gameOverRef = useRef(false);
 
   const challengeObj = gameMode === 'challenge' ? CHALLENGE_LEVELS.find(l => l.id === challengeLevelId) : null;
 
@@ -70,9 +71,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       }, 1000);
       return () => clearInterval(timer);
     }
-  }, [gameMode, paused, gameOver]);
+  }, [gameMode, paused, gameOver, handleTriggerGameOver]);
 
   const handleTriggerGameOver = useCallback((success = false) => {
+    if (gameOverRef.current) return;
+    gameOverRef.current = true;
     setGameOver(true);
     audioManager.stopMusic();
     if (gameMode === 'challenge' && success) {
@@ -82,7 +85,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       audioManager.playGameOver();
     }
 
-    const earnedCoins = Math.floor(score / 20) + (challengeSuccess ? 50 : 10);
+    const earnedCoins = Math.floor(score / 20) + (gameMode === 'challenge' && success ? 50 : 10);
     setCoins(earnedCoins);
 
     const isNew = score > stats.highestScore;
@@ -107,7 +110,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     }
 
     onUpdateStats(updatedStats);
-  }, [score, stats, bubblesPoppedCount, bestComboCount, gameMode, challengeLevelId, challengeSuccess]);
+  }, [score, stats, bubblesPoppedCount, bestComboCount, gameMode, challengeLevelId]);
 
   // Check challenge objective
   useEffect(() => {
@@ -118,7 +121,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       if (challengeObj.objectiveType === 'chains_count') current = challengeCurrentVal;
       if (challengeObj.objectiveType === 'special_count') current = challengeCurrentVal;
 
-      if (current >= challengeObj.targetValue) {
+      if (!gameOverRef.current && current >= challengeObj.targetValue) {
         handleTriggerGameOver(true);
       }
     }
@@ -201,8 +204,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     resize();
     window.addEventListener('resize', resize);
 
-    for (let i = 0; i < 16; i++) {
-      spawnBubble(canvas);
+    if (bubblesRef.current.length === 0) {
+      for (let i = 0; i < 16; i++) spawnBubble(canvas);
     }
 
     let animationFrameId: number;
@@ -383,8 +386,6 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     if (clickedIdx === -1) return;
 
     const clickedBubble = bubblesRef.current[clickedIdx];
-    glitterDustRef.current.delete(clickedBubble.id);
-
     if (clickedBubble.hp > 1) {
       clickedBubble.hp--;
       clickedBubble.scale = 1.25;
@@ -407,8 +408,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     });
 
     bubblesRef.current.splice(clickedIdx, 1);
-    setBubblesPoppedCount(prev => prev + 1);
+    glitterDustRef.current.delete(clickedBubble.id);
 
+    let poppedThisAction = 1;
     let pointsEarned = 15 * combo;
     let chainCount = 1;
 
@@ -421,6 +423,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           glitterDustRef.current.delete(b.id);
           createExplosion(b.x, b.y, COLOR_MAP[b.color].base, 12);
           pointsEarned += 30;
+          poppedThisAction++;
           return false;
         }
         return true;
@@ -469,6 +472,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           glitterDustRef.current.delete(b.id);
           createExplosion(b.x, b.y, COLOR_MAP[b.color].base, 10);
           pointsEarned += 25;
+          poppedThisAction++;
           return false;
         }
         return true;
@@ -490,6 +494,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           glitterDustRef.current.delete(b.id);
           createExplosion(b.x, b.y, COLOR_MAP[b.color].base, 12);
           pointsEarned += 40;
+          poppedThisAction++;
           return false;
         }
         return true;
@@ -505,20 +510,29 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         life: 0
       });
     } else {
-      const matchingBubbles = bubblesRef.current.filter(b => b.color === clickedBubble.color && Math.hypot(b.x - clickedBubble.x, b.y - clickedBubble.y) < 100);
+      const matchingBubbles = bubblesRef.current.filter(b => b.color === clickedBubble.color && Math.hypot(b.x - clickedBubble.x, b.y - clickedBubble.y) < 115);
       if (matchingBubbles.length >= 2) {
         chainCount += matchingBubbles.length;
+        if (gameMode === 'challenge' && challengeObj?.objectiveType === 'chains_count') {
+          setChallengeCurrentVal(value => value + 1);
+        }
         bubblesRef.current = bubblesRef.current.filter(b => {
           if (b.color === clickedBubble.color && Math.hypot(b.x - clickedBubble.x, b.y - clickedBubble.y) < 100) {
             glitterDustRef.current.delete(b.id);
             createExplosion(b.x, b.y, COLOR_MAP[b.color].base, 10);
             pointsEarned += 20 * combo;
+            poppedThisAction++;
             return false;
           }
           return true;
         });
         audioManager.playCombo(chainCount);
       }
+    }
+
+    setBubblesPoppedCount(prev => prev + poppedThisAction);
+    if (gameMode === 'challenge' && challengeObj?.objectiveType === 'special_count' && clickedBubble.special !== 'normal') {
+      setChallengeCurrentVal(value => value + 1);
     }
 
     if (chainCount >= 3) {
@@ -652,7 +666,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         coins={stats.coins}
         gameMode={gameMode}
         timeLeft={timeLeft}
-        challengeObjective={challengeObj ? { title: challengeObj.title, current: challengeObj.objectiveType === 'pop_count' ? bubblesPoppedCount : score, target: challengeObj.targetValue } : undefined}
+        challengeObjective={challengeObj ? { title: challengeObj.title, current: challengeObj.objectiveType === 'pop_count' ? bubblesPoppedCount : challengeObj.objectiveType === 'score_target' ? score : challengeCurrentVal, target: challengeObj.targetValue } : undefined}
         stats={stats}
         onPause={() => setPaused(true)}
         onUsePowerUp={handleUsePowerUp}

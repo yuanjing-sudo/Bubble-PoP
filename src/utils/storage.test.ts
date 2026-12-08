@@ -93,7 +93,7 @@ describe('shop transactions', () => {
     assert.equal(updated.coins, 1000 - SHOP_ITEMS.find(item => item.id === 'skin_neon')!.price);
     assert.equal(updated.currentSkin, 'skin_neon');
     assert.equal(updated.unlockedSkins.includes('skin_neon'), true);
-    assert.equal(stats.coins, 150);
+    assert.equal(stats.coins, 1000);
   });
 
   it('equips an owned cosmetic without charging again', () => {

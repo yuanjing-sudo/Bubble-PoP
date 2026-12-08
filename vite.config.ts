@@ -6,6 +6,8 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    // GitHub Pages hosts this project under /Bubble-PoP/.
+    base: '/Bubble-PoP/',
     plugins: [
       react(),
       tailwindcss(),
